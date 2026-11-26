@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 64 64">
+
+    <rect width="64" height="64" fill="#000000"/>
+
+    <g font-family="monospace"
+       font-size="10"
+       font-weight="bold"
+       text-anchor="middle"
+       xml:space="preserve">
+
+        <text x="32" y="10" fill="#d7afff">  *   *  </text>
+        <text x="32" y="17" fill="#af87d7"> *** *** </text>
+        <text x="32" y="24" fill="#d7afff">  **<tspan fill="#ffd75f">@</tspan>**  </text>
+        <text x="32" y="31" fill="#af87d7"> *** *** </text>
+        <text x="32" y="38" fill="#875faf">  *****  </text>
+
+        <text x="32" y="45" fill="#87af5f">    |    </text>
+        <text x="32" y="52" fill="#87af5f">  \ | /  </text>
+        <text x="32" y="59" fill="#5f875f">    |    </text>
+
+    </g>
+</svg>
