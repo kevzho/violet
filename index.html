@@ -1,0 +1,385 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>for violet.</title>
+
+    <script src="https://cdn.jsdelivr.net/pyodide/v0.29.2/full/pyodide.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            background: #000;
+            color: #d7afff;
+            font-family: Menlo, Monaco, Consolas, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        canvas {
+            display: none;
+            flex-shrink: 0;
+        }
+
+        button {
+            background: transparent;
+            border: none;
+            color: #af87d7;
+            font: inherit;
+            font-size: 13px;
+            line-height: 18px;
+            padding: 12px 8px;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        button:hover:not(:disabled) {
+            color: #d7afff;
+            text-decoration: underline;
+        }
+
+        button:focus-visible {
+            outline: 1px dashed #af87d7;
+        }
+
+        button:disabled {
+            color: #555;
+            cursor: default;
+        }
+
+        #status {
+            margin: 0 12px 8px;
+            font-size: 13px;
+            color: #af87d7;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+
+    <p id="status" role="status">
+        planting a little garden...
+    </p>
+
+    <canvas id="bouquet"
+        aria-label="Animated ASCII flower bouquet and poem">
+    </canvas>
+
+    <button id="start" disabled>[bloom]</button>
+
+    <script>
+        const canvas = document.getElementById("bouquet");
+        const ctx = canvas.getContext("2d");
+        const statusEl = document.getElementById("status");
+        const button = document.getElementById("start");
+
+        // ------ Configuration ------
+
+        const FONT_SIZE = 12;
+        const ROW_HEIGHT = 15;
+        const FONT = `${FONT_SIZE}px Menlo, Monaco, Consolas, monospace`;
+        const FPS = 24;
+
+        let cols, rows, charWidth;
+        let canvasWidth, canvasHeight, pixelRatio;
+
+        let render;
+        let startTime;
+        let lastFrame = -Infinity;
+        let animationID;
+
+        // ------ Terminal dimensions ------
+
+        function resizeCanvas() {
+            ctx.font = FONT;
+
+            charWidth = ctx.measureText("M").width;
+
+            const availableWidth = document.body.clientWidth - 16;
+            const availableHeight = document.body.clientHeight - 50;
+
+            cols = Math.max(
+                1,
+                Math.floor(availableWidth / charWidth)
+            );
+
+            rows = Math.max(
+                1,
+                Math.floor(availableHeight / ROW_HEIGHT)
+            );
+
+            canvasWidth = Math.ceil(cols * charWidth);
+            canvasHeight = rows * ROW_HEIGHT;
+
+            // Retina display support.
+            pixelRatio = window.devicePixelRatio || 1;
+
+            canvas.style.width = `${canvasWidth}px`;
+            canvas.style.height = `${canvasHeight}px`;
+
+            canvas.width = Math.ceil(
+                canvasWidth * pixelRatio
+            );
+
+            canvas.height = Math.ceil(
+                canvasHeight * pixelRatio
+            );
+
+            ctx.setTransform(
+                pixelRatio, 0, 0, pixelRatio, 0, 0
+            );
+
+            ctx.font = FONT;
+            ctx.textBaseline = "top";
+        }
+
+        resizeCanvas();
+
+        window.addEventListener("resize", resizeCanvas);
+
+        // ------ ANSI color conversion ------
+
+        function ansiColor(n) {
+            if (n >= 232) {
+                const v = 8 + (n - 232) * 10;
+                return `rgb(${v},${v},${v})`;
+            }
+
+            if (n >= 16) {
+                n -= 16;
+
+                const levels = [0, 95, 135, 175, 215, 255];
+
+                const r = levels[Math.floor(n / 36)];
+                const g = levels[Math.floor(n / 6) % 6];
+                const b = levels[n % 6];
+
+                return `rgb(${r},${g},${b})`;
+            }
+
+            const basic = [
+                "#000000", "#800000", "#008000", "#808000",
+                "#000080", "#800080", "#008080", "#c0c0c0",
+                "#808080", "#ff0000", "#00ff00", "#ffff00",
+                "#0000ff", "#ff00ff", "#00ffff", "#ffffff"
+            ];
+
+            return basic[n] || "#d7afff";
+        }
+
+        // ------ ASCII rendering ------
+
+        function drawFrame(frame) {
+            ctx.fillStyle = "#000000";
+
+            ctx.fillRect(
+                0, 0, canvasWidth, canvasHeight
+            );
+
+            ctx.font = FONT;
+            ctx.textBaseline = "top";
+
+            const lines = frame.split("\n");
+
+            lines.forEach((line, row) => {
+                let color = "#d7afff";
+                let col = 0;
+
+                const parts = line.split(
+                    /(\x1b\[[0-9;]*m)/g
+                );
+
+                for (const part of parts) {
+
+                    if (part.startsWith("\x1b[")) {
+
+                        const match = part.match(
+                            /\x1b\[38;5;(\d+)m/
+                        );
+
+                        color = match
+                            ? ansiColor(Number(match[1]))
+                            : "#d7afff";
+
+                    } else {
+
+                        ctx.fillStyle = color;
+
+                        ctx.fillText(
+                            part,
+                            col * charWidth,
+                            row * ROW_HEIGHT
+                        );
+
+                        col += Array.from(part).length;
+                    }
+                }
+            });
+        }
+
+        // ------ Animation loop ------
+
+        function animate(now) {
+            const elapsed = Math.max(
+                0, (now - startTime) / 1000
+            );
+
+            const interval = 1000 / FPS;
+
+            if (now - lastFrame >= interval) {
+
+                try {
+                    const frame = render(
+                        elapsed, cols, rows
+                    );
+
+                    drawFrame(frame);
+
+                } catch (error) {
+
+                    console.error(error);
+
+                    canvas.style.display = "none";
+                    statusEl.style.display = "block";
+
+                    statusEl.textContent =
+                        "[unable to render the garden]";
+
+                    button.textContent = "[try again]";
+
+                    return;
+                }
+
+                lastFrame = Number.isFinite(lastFrame)
+                    ? now - ((now - lastFrame) % interval)
+                    : now;
+            }
+
+            animationID = requestAnimationFrame(animate);
+        }
+
+        // ------ Start / replay ------
+
+        function startAnimation() {
+            cancelAnimationFrame(animationID);
+
+            canvas.style.display = "block";
+            statusEl.style.display = "none";
+
+            button.textContent = "[bloom again]";
+
+            resizeCanvas();
+
+            startTime = performance.now();
+            lastFrame = -Infinity;
+
+            animationID = requestAnimationFrame(animate);
+        }
+
+        // ------ Initialize Python environment ------
+
+        async function init() {
+
+            try {
+
+                const pyodide = await loadPyodide();
+
+                const files = [
+                    "config.py",
+                    "geometry.py",
+                    "flowers.py",
+                    "renderer.py",
+                    "poem.txt"
+                ];
+
+                // Load Python files concurrently.
+                await Promise.all(
+                    files.map(async file => {
+
+                        const response = await fetch(file);
+
+                        if (!response.ok) {
+
+                            // The poem file is optional.
+                            if (
+                                file === "poem.txt" &&
+                                response.status === 404
+                            ) {
+                                return;
+                            }
+
+                            throw new Error(
+                                `Cannot load ${file}: ${response.status}`
+                            );
+                        }
+
+                        pyodide.FS.writeFile(
+                            file,
+                            await response.text()
+                        );
+                    })
+                );
+
+                // Generate the bouquet once.
+                pyodide.runPython(`
+import sys
+sys.path.insert(0, ".")
+
+import config as cfg
+from flowers import build_bouquet
+from renderer import Renderer
+
+bouquet = build_bouquet()
+renderer = Renderer()
+
+try:
+    with open("poem.txt", encoding="utf-8") as f:
+        message = f.read().strip("\\n")
+except FileNotFoundError:
+    message = getattr(cfg, "MESSAGE", "")
+
+def render_web(elapsed, cols, rows):
+    return renderer.render(
+        bouquet,
+        elapsed,
+        cols,
+        rows,
+        message
+    )
+                `);
+
+                render = pyodide.globals.get("render_web");
+
+                statusEl.textContent = "for violet.";
+                button.disabled = false;
+                button.onclick = startAnimation;
+
+            } catch (error) {
+
+                statusEl.textContent =
+                    "[unable to load the garden]";
+
+                console.error(error);
+            }
+        }
+
+        init();
+
+    </script>
+
+</body>
+</html>
